@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Gesture Flight - Control Plane with Your Arms!</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: #000;
+            overflow: hidden;
+            color: white;
+        }
+
+        #start-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: linear-gradient(135deg, #0a1628, #1a3a5c, #0d4f8b);
+            z-index: 100;
+            text-align: center;
+            padding: 20px;
+        }
+
+        #start-screen h1 {
+            font-size: 2.5rem;
+            margin-bottom: 0.5rem;
+            background: linear-gradient(90deg, #00d4ff, #ff6b6b);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        #start-screen .subtitle {
+            color: #aaa;
+            margin-bottom: 2rem;
+            font-size: 1.1rem;
+        }
+
+        .instructions {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 15px;
+            padding: 20px;
+            margin-bottom: 2rem;
+            max-width: 420px;
+        }
+
+        .instructions h3 {
+            color: #00d4ff;
+            margin-bottom: 10px;
+        }
+
+        .instructions p {
+            color: #ccc;
+            font-size: 0.95rem;
+            line-height: 1.7;
+        }
+
+        #start-btn {
+            padding: 15px 50px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            color: #fff;
+            background: linear-gradient(135deg, #00d4ff, #ff6b6b);
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 10px 30px rgba(0, 212, 255, 0.3);
+            transition: all 0.3s;
+        }
+
+        #start-btn:hover {
+            transform: translateY(-3px) scale(1.05);
+        }
+
+        #start-btn:disabled {
+            background: #555;
+            cursor: not-allowed;
+        }
+
+        #error-msg {
+            color: #ff6b6b;
+            margin-top: 1rem;
+            max-width: 300px;
+        }
+
+        #loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 200;
+        }
+
+        .spinner {
+            width: 60px;
+            height: 60px;
+            border: 4px solid rgba(0, 212, 255, 0.2);
+            border-top-color: #00d4ff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        #loading-text {
+            margin-top: 20px;
+            color: #00d4ff;
+        }
+
+        #game-container {
+            display: none;
+            position: relative;
+            width: 100%;
+            height: 100vh;
+            perspective: 1200px;
+            /* Perspective for 3D CSS transforms */
+            overflow: hidden;
+        }
+
+        /* JET CONTAINER - Holds all sprite layers */
+        #jetContainer {
+            position: absolute;
+            bottom: 50px;
+            /* Higher up for better shadow separation */
+            left: 50%;
+            width: 500px;
+            height: 500px;
+            transform: translateX(-50%) rotateX(45deg) translateZ(0);
+            /* Stronger tilt with perspective */
+            transform-style: preserve-3d;
+            z-index: 10;
+            pointer-events: none;
+            animation: jetFloat 3s ease-in-out infinite;
+        }
+
+        /* Individual jet sprites - stacked */
+        .jet-sprite {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            opacity: 0;
+            will-change: transform, opacity;
+            mix-blend-mode: normal;
+            /* Normal blend mode usually looks better for full color sprites */
+            /* Enhanced 3D Lighting Simulation via filter */
+            filter: drop-shadow(0 40px 30px rgba(0, 0, 0, 0.6)) brightness(1.1) contrast(1.1);
+        }
+
+        .jet-sprite.active {
+            opacity: 1;
+        }
+
+        /* Jet hovering animation with perspective correction */
+        @keyframes jetFloat {
+
+            0%,
+            100% {
+                transform: translateX(-50%) rotateX(45deg) translateY(0);
+            }
+
+            50% {
+                transform: translateX(-50%) rotateX(45deg) translateY(-15px);
+            }
+        }
+
+        #camera-container {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            width: 200px;
+            height: 150px;
+            border-radius: 15px;
+            overflow: hidden;
+            border: 3px solid rgba(0, 212, 255, 0.5);
+            z-index: 50;
+            background: #000;
+        }
+
+        #camera-feed {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+
+        #pose-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            transform: scaleX(-1);
+        }
+
+        #gesture-indicator {
+            position: absolute;
+            top: 170px;
+            right: 10px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 12px 20px;
+            border-radius: 10px;
+            font-weight: bold;
+            font-size: 1.1rem;
+            z-index: 50;
+            min-width: 140px;
+            text-align: center;
+        }
+
+        #gesture-indicator.left {
+            color: #ff6b6b;
+            border: 2px solid #ff6b6b;
+        }
+
+        #gesture-indicator.right {
+            color: #6bff6b;
+            border: 2px solid #6bff6b;
+        }
+
+        #gesture-indicator.center {
+            color: #00d4ff;
+            border: 2px solid #00d4ff;
+        }
+
+        #tilt-meter {
+            position: absolute;
+            top: 220px;
+            right: 10px;
+            width: 200px;
+            height: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            border-radius: 10px;
+            overflow: hidden;
+            border: 2px solid #444;
+            z-index: 50;
+        }
+
+        #tilt-indicator {
+            position: absolute;
+            top: 2px;
+            left: 50%;
+            width: 10px;
+            height: 14px;
+            background: #00d4ff;
+            border-radius: 3px;
+            transform: translateX(-50%);
+            transition: left 0.1s ease-out;
+        }
+
+        #tilt-center {
+            position: absolute;
+            top: 0;
+            left: 50%;
+            width: 2px;
+            height: 100%;
+            background: #666;
+        }
+
+        #hud {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            z-index: 50;
+        }
+
+        #altitude-display {
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px 25px;
+            border-radius: 15px;
+            border: 2px solid #ff6b6b;
+        }
+
+        #altitude-display .label {
+            color: #888;
+            font-size: 0.8rem;
+        }
+
+        #altitude-display .value {
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: #ff6b6b;
+        }
+
+        #altitude-display .unit {
+            font-size: 1rem;
+            color: #888;
+        }
+
+        #speed-display {
+            background: rgba(0, 0, 0, 0.8);
+            padding: 10px 20px;
+            border-radius: 10px;
+            margin-top: 10px;
+            border: 2px solid #00d4ff;
+        }
+
+        #speed-display .label {
+            color: #888;
+            font-size: 0.8rem;
+        }
+
+        #speed-display .value {
+            color: #00d4ff;
+            font-size: 1.5rem;
+            font-weight: bold;
+        }
+
+        #score-display {
+            background: rgba(0, 0, 0, 0.8);
+            padding: 10px 20px;
+            border-radius: 10px;
+            margin-top: 10px;
+            border: 2px solid #00ff88;
+        }
+
+        #score-display .label {
+            color: #888;
+            font-size: 0.8rem;
+        }
+
+        #score-display .value {
+            color: #00ff88;
+            font-size: 1.5rem;
+            font-weight: bold;
+        }
+
+        #three-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        /* JET CONTAINER - Holds all sprite layers */
+        #jetContainer {
+            position: absolute;
+            bottom: 15px;
+            /* Low position for 3D effect */
+            left: 50%;
+            width: 560px;
+            height: 560px;
+            transform: translateX(-50%) rotateX(25deg);
+            /* Perspective tilt */
+            z-index: 10;
+            pointer-events: none;
+            /* Let clicks pass through */
+            animation: jetFloat 2s ease-in-out infinite;
+        }
+
+        /* Individual jet sprites - stacked */
+        .jet-sprite {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            opacity: 0;
+            /* transition: none; -- Instant snap to prevent ghosting */
+            mix-blend-mode: multiply;
+            /* Removes white fringe */
+            filter: drop-shadow(0 10px 25px rgba(0, 0, 0, 0.5)) contrast(1.05) saturate(1.1);
+        }
+
+        .jet-sprite.active {
+            opacity: 1;
+        }
+
+        /* Jet hovering animation with perspective correction */
+        @keyframes jetFloat {
+
+            0%,
+            100% {
+                transform: translateX(-50%) rotateX(25deg) translateY(0);
+            }
+
+            50% {
+                transform: translateX(-50%) rotateX(25deg) translateY(-8px);
+            }
+        }
+
+        /* Engine glow effect */
+        #engineGlow {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            width: 80px;
+            height: 50px;
+            transform: translateX(-50%);
+            background: radial-gradient(ellipse at center top, rgba(255, 150, 50, 0.7), rgba(255, 100, 30, 0.4), transparent);
+            filter: blur(10px);
+            z-index: 9;
+            animation: enginePulse 0.15s ease-in-out infinite alternate;
+        }
+
+        @keyframes enginePulse {
+            from {
+                opacity: 0.7;
+                transform: translateX(-50%) scaleY(1);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateX(-50%) scaleY(1.4);
+            }
+        }
+
+        /* Mobile Responsiveness */
+        @media (max-width: 600px) {
+            #jetContainer {
+                width: 400px;
+                height: 400px;
+            }
+        }
+    </style>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+
+<body>
+    <div id="start-screen">
+        <h1>✈️ Gesture Flight</h1>
+        <p class="subtitle">Control the plane with your arms!</p>
+        <div class="instructions">
+            <h3>How to Fly</h3>
+            <p>
+                📷 Camera tracks your arm positions<br><br>
+                🙌 <strong>Arms Level</strong> → Fly straight<br>
+                ↙️ <strong>Left Arm Down</strong> → Tilt & turn left<br>
+                ↘️ <strong>Right Arm Down</strong> → Tilt & turn right<br><br>
+                The plane flies automatically - just steer!<br><br>
+                ⌨️ Keyboard: Arrow Left/Right
+            </p>
+        </div>
+        <button id="start-btn">Start Flying</button>
+        <p id="error-msg"></p>
+    </div>
+
+    <div id="loading-overlay">
+        <div class="spinner"></div>
+        <p id="loading-text">Loading...</p>
+    </div>
+
+    <div id="game-container">
+        <div id="camera-container">
+            <video id="camera-feed" autoplay playsinline muted></video>
+            <canvas id="pose-canvas"></canvas>
+        </div>
+
+        <div id="gesture-indicator" class="center">LEVEL</div>
+
+        <div id="tilt-meter">
+            <div id="tilt-center"></div>
+            <div id="tilt-indicator"></div>
+        </div>
+
+        <div id="hud">
+            <div id="altitude-display">
+                <span class="label">ALTITUDE</span><br>
+                <span class="value" id="altitude-value">1000</span>
+                <span class="unit">m</span>
+            </div>
+            <div id="speed-display">
+                <span class="label">SPEED</span><br>
+                <span class="value" id="speed-value">0</span> km/h
+            </div>
+            <div id="score-display">
+                <span class="label">DISTANCE</span><br>
+                <span class="value" id="score-value">0</span> m
+            </div>
+        </div>
+
+        <!-- Engine glow effect -->
+        <div id="engineGlow"></div>
+        <!-- Jet sprites container -->
+        <div id="jetContainer">
+            <!-- Ensure these matches your file paths -->
+            <img class="jet-sprite active" id="sprite0" src="flight0.png" alt="Jet">
+            <img class="jet-sprite" id="sprite15L" src="flightleft15.png" alt="Jet">
+            <img class="jet-sprite" id="sprite30L" src="flightleft30.png" alt="Jet">
+            <img class="jet-sprite" id="sprite45L" src="flightleft45.png" alt="Jet">
+            <img class="jet-sprite" id="sprite15R" src="flightright15.png" alt="Jet">
+            <img class="jet-sprite" id="sprite30R" src="flightright30.png" alt="Jet">
+            <img class="jet-sprite" id="sprite45R" src="flightright45.png" alt="Jet">
+        </div>
+
+        <canvas id="three-canvas"></canvas>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"
+        crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // ========================
+        // CONFIG
+        // ========================
+        const CONFIG = {
+            flySpeed: 300,
+            maxTilt: Math.PI / 5,  // Reduced from PI/4
+            turnSpeed: 0.015,      // Reduced from 0.03
+            gestureSmoothing: 0.08, // Slower response
+            obstacleSpawnRate: 0.008,
+            ringSpawnRate: 0.015
+        };
+
+        // ========================
+        // STATE
+        // ========================
+        const state = {
+            isRunning: false,
+            speed: 300,
+            distance: 0,
+            altitude: 50,
+            tilt: 0,
+            targetTilt: 0,
+            planeX: 0,
+            gestureDirection: 'center',
+            obstacles: [],
+            rings: []
+        };
+
+        // ========================
+        // DOM
+        // ========================
+        const $ = id => document.getElementById(id);
+        const startScreen = $('start-screen');
+        const startBtn = $('start-btn');
+        const errorMsg = $('error-msg');
+        const loadingOverlay = $('loading-overlay');
+        const loadingText = $('loading-text');
+        const gameContainer = $('game-container');
+        const cameraFeed = $('camera-feed');
+        const poseCanvas = $('pose-canvas');
+        const gestureIndicator = $('gesture-indicator');
+        const tiltIndicator = $('tilt-indicator');
+        const altitudeValue = $('altitude-value');
+        const speedValue = $('speed-value');
+        const scoreValue = $('score-value');
+        const threeCanvas = $('three-canvas');
+
+        const poseCtx = poseCanvas.getContext('2d');
+
+        // ========================
+        // SPRITE CONFIG
+        // ========================
+        const sprites = {
+            center: document.getElementById('sprite0'),
+            left15: document.getElementById('sprite15L'),
+            left30: document.getElementById('sprite30L'),
+            left45: document.getElementById('sprite45L'),
+            right15: document.getElementById('sprite15R'),
+            right30: document.getElementById('sprite30R'),
+            right45: document.getElementById('sprite45R')
+        };
+        let currentSpriteKey = 'center';
+        const jetContainer = document.getElementById('jetContainer');
+        const engineGlow = document.getElementById('engineGlow');
+
+        function setActiveSprite(key) {
+            if (key === currentSpriteKey) return;
+
+            // Hide all
+            Object.values(sprites).forEach(s => {
+                if (s) s.classList.remove('active');
+            });
+
+            // Show new
+            if (sprites[key]) {
+                sprites[key].classList.add('active');
+                currentSpriteKey = key;
+            }
+        }
+
+        function updateFlightSprite(currentBankAngle) {
+            let spriteKey = 'center';
+            const absBank = Math.abs(currentBankAngle);
+
+            // Determine which sprite to show based on bank angle
+            if (currentBankAngle > 5) {
+                // Banking Right
+                if (absBank >= 35) spriteKey = 'right45';
+                else if (absBank >= 20) spriteKey = 'right30';
+                else spriteKey = 'right15';
+            } else if (currentBankAngle < -5) {
+                // Banking Left
+                if (absBank >= 35) spriteKey = 'left45';
+                else if (absBank >= 20) spriteKey = 'left30';
+                else spriteKey = 'left15';
+            }
+
+            setActiveSprite(spriteKey);
+        }
+
+        // ========================
+        // THREE.JS
+        // ========================
+        let scene, camera, renderer;
+        let plane;
+        let clouds = [];
+        let obstacleObjects = [];
+        let ringObjects = [];
+
+        function initThreeJS() {
+            scene = new THREE.Scene();
+
+            // Sky gradient background
+            const skyGeo = new THREE.SphereGeometry(500, 32, 32);
+            const skyMat = new THREE.ShaderMaterial({
+                uniforms: {
+                    topColor: { value: new THREE.Color(0x0077ff) },
+                    bottomColor: { value: new THREE.Color(0x89cff0) },
+                    offset: { value: 33 },
+                    exponent: { value: 0.6 }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPosition;
+                    void main() {
+                        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+                        vWorldPosition = worldPosition.xyz;
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 topColor;
+                    uniform vec3 bottomColor;
+                    uniform float offset;
+                    uniform float exponent;
+                    varying vec3 vWorldPosition;
+                    void main() {
+                        float h = normalize(vWorldPosition + offset).y;
+                        gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), exponent), 0.0)), 1.0);
+                    }
+                `,
+                side: THREE.BackSide
+            });
+            const sky = new THREE.Mesh(skyGeo, skyMat);
+            scene.add(sky);
+
+            scene.fog = new THREE.Fog(0xaaccff, 100, 600); // Brighter fog, further distance
+
+            // Camera - behind plane (positioned to see the plane from behind)
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 600);
+            camera.position.set(0, 12, 30);
+            camera.lookAt(0, 5, 0);
+
+            renderer = new THREE.WebGLRenderer({ canvas: threeCanvas, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+            // Lights
+            const ambientLight = new THREE.AmbientLight(0xffffff, 1.0); // Brighter ambient
+            scene.add(ambientLight);
+
+            const sunLight = new THREE.DirectionalLight(0xffffff, 1.2);
+            sunLight.position.set(100, 200, 100);
+            scene.add(sunLight);
+
+            createPlane();
+            createGround();
+            createInitialClouds();
+
+            window.addEventListener('resize', onResize);
+        }
+
+        function createPlane() {
+            // Replaced with sprite logic - keeping empty group for logic compatibility
+            plane = new THREE.Group();
+
+            // Invisible hit box for game logic if needed
+            // const hitBox = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 8), new THREE.MeshBasicMaterial({visible: false}));
+            // plane.add(hitBox);
+
+            // Position plane in scene (for logic consistency)
+            plane.position.set(0, 5, 0);
+            scene.add(plane);
+        }
+
+        function createGround() {
+            // Ocean/ground far below
+            const groundGeo = new THREE.PlaneGeometry(2000, 2000);
+            const groundMat = new THREE.MeshStandardMaterial({
+                color: 0x1a5f7a,
+                metalness: 0.3,
+                roughness: 0.8
+            });
+            const ground = new THREE.Mesh(groundGeo, groundMat);
+            ground.rotation.x = -Math.PI / 2;
+            ground.position.y = -50;
+            scene.add(ground);
+        }
+
+        function createInitialClouds() {
+            for (let i = 0; i < 40; i++) {
+                createCloud(-300 + Math.random() * 600);
+            }
+        }
+
+        function createCloud(z = -400) {
+            const cloud = new THREE.Group();
+            const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
+
+            const numPuffs = 3 + Math.floor(Math.random() * 4);
+            for (let i = 0; i < numPuffs; i++) {
+                const puffGeo = new THREE.SphereGeometry(3 + Math.random() * 5, 8, 8);
+                const puff = new THREE.Mesh(puffGeo, cloudMat);
+                puff.position.set(
+                    (Math.random() - 0.5) * 10,
+                    (Math.random() - 0.5) * 3,
+                    (Math.random() - 0.5) * 6
+                );
+                puff.scale.y = 0.6;
+                cloud.add(puff);
+            }
+
+            cloud.position.set(
+                (Math.random() - 0.5) * 200,
+                30 + Math.random() * 60,
+                z
+            );
+
+            scene.add(cloud);
+            clouds.push(cloud);
+        }
+
+        function spawnRing() {
+            const ringGeo = new THREE.TorusGeometry(8, 0.8, 8, 32);
+            const ringMat = new THREE.MeshStandardMaterial({ color: 0xffd700, metalness: 0.8, roughness: 0.2 });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            ring.position.set(
+                (Math.random() - 0.5) * 50,
+                3 + Math.random() * 8,  // Spawn at plane height (around Y=5)
+                -350
+            );
+            ring.userData = { collected: false };
+            scene.add(ring);
+            ringObjects.push(ring);
+        }
+
+        function spawnObstacle() {
+            const types = ['balloon', 'bird'];
+            const type = types[Math.floor(Math.random() * types.length)];
+
+            let obstacle;
+
+            if (type === 'balloon') {
+                obstacle = new THREE.Group();
+                const balloonGeo = new THREE.SphereGeometry(3, 16, 16);
+                const colors = [0xff4444, 0x44ff44, 0x4444ff, 0xff44ff, 0xffff44];
+                const balloonMat = new THREE.MeshStandardMaterial({
+                    color: colors[Math.floor(Math.random() * colors.length)]
+                });
+                const balloon = new THREE.Mesh(balloonGeo, balloonMat);
+                obstacle.add(balloon);
+
+                const basketGeo = new THREE.BoxGeometry(2, 1.5, 2);
+                const basketMat = new THREE.MeshStandardMaterial({ color: 0x8b4513 });
+                const basket = new THREE.Mesh(basketGeo, basketMat);
+                basket.position.y = -5;
+                obstacle.add(basket);
+            } else {
+                obstacle = new THREE.Group();
+                const bodyGeo = new THREE.ConeGeometry(1, 3, 8);
+                const bodyMat = new THREE.MeshStandardMaterial({ color: 0x333333 });
+                const body = new THREE.Mesh(bodyGeo, bodyMat);
+                body.rotation.x = Math.PI / 2;
+                obstacle.add(body);
+
+                const wingGeo = new THREE.BoxGeometry(6, 0.1, 1.5);
+                const wing = new THREE.Mesh(wingGeo, bodyMat);
+                obstacle.add(wing);
+            }
+
+            obstacle.position.set(
+                (Math.random() - 0.5) * 60,
+                2 + Math.random() * 10,  // Spawn at plane height (around Y=5)
+                -350
+            );
+            obstacle.userData = { type };
+            scene.add(obstacle);
+            obstacleObjects.push(obstacle);
+        }
+
+        // ========================
+        // POSE DETECTION
+        // ========================
+        let pose = null;
+
+        async function initPoseDetection() {
+            loadingText.textContent = 'Initializing pose detection...';
+
+            pose = new Pose({
+                locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+            });
+
+            pose.setOptions({
+                modelComplexity: 0,
+                smoothLandmarks: true,
+                enableSegmentation: false,
+                minDetectionConfidence: 0.5,
+                minTrackingConfidence: 0.5
+            });
+
+            pose.onResults(onPoseResults);
+
+            loadingText.textContent = 'Accessing camera...';
+
+            const stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 } }
+            });
+
+            cameraFeed.srcObject = stream;
+            await cameraFeed.play();
+
+            poseCanvas.width = cameraFeed.videoWidth;
+            poseCanvas.height = cameraFeed.videoHeight;
+
+            loadingText.textContent = 'Ready for takeoff!';
+        }
+
+        async function processCamera() {
+            if (!state.isRunning) return;
+            if (cameraFeed.readyState >= 2) {
+                await pose.send({ image: cameraFeed });
+            }
+            requestAnimationFrame(processCamera);
+        }
+
+        function onPoseResults(results) {
+            poseCtx.clearRect(0, 0, poseCanvas.width, poseCanvas.height);
+
+            if (results.poseLandmarks) {
+                drawConnectors(poseCtx, results.poseLandmarks, POSE_CONNECTIONS, { color: '#00d4ff', lineWidth: 2 });
+                drawLandmarks(poseCtx, results.poseLandmarks, { color: '#ff0066', lineWidth: 1, radius: 4 });
+                calculateArmTilt(results.poseLandmarks);
+            }
+        }
+
+        function calculateArmTilt(landmarks) {
+            // Use wrist positions relative to shoulders
+            // 15 = left wrist, 16 = right wrist
+            // 11 = left shoulder, 12 = right shoulder
+
+            const leftWrist = landmarks[15];
+            const rightWrist = landmarks[16];
+            const leftShoulder = landmarks[11];
+            const rightShoulder = landmarks[12];
+
+            if (!leftWrist || !rightWrist || !leftShoulder || !rightShoulder) return;
+
+            // Calculate vertical position of wrists relative to shoulders
+            const leftArmDrop = leftWrist.y - leftShoulder.y;
+            const rightArmDrop = rightWrist.y - rightShoulder.y;
+
+            // Difference determines tilt direction
+            // If left arm is lower (higher Y), tilt left
+            // If right arm is lower (higher Y), tilt right
+            const tiltAmount = (rightArmDrop - leftArmDrop) * 2;
+
+            // Clamp and apply
+            state.targetTilt = Math.max(-1, Math.min(1, tiltAmount));
+
+            // Update direction indicator
+            if (state.targetTilt < -0.2) {
+                state.gestureDirection = 'left';
+            } else if (state.targetTilt > 0.2) {
+                state.gestureDirection = 'right';
+            } else {
+                state.gestureDirection = 'center';
+            }
+
+            updateGestureIndicator();
+        }
+
+        function updateGestureIndicator() {
+            gestureIndicator.className = state.gestureDirection;
+            gestureIndicator.textContent =
+                state.gestureDirection === 'left' ? '↙️ BANK LEFT' :
+                    state.gestureDirection === 'right' ? 'BANK RIGHT ↘️' : '✈️ LEVEL';
+
+            // Update tilt meter
+            const tiltPercent = 50 + state.targetTilt * 40;
+            tiltIndicator.style.left = tiltPercent + '%';
+        }
+
+        // ========================
+        // GAME LOGIC
+        // ========================
+        function update(delta) {
+            // Smooth tilt
+            state.tilt += (state.targetTilt - state.tilt) * CONFIG.gestureSmoothing;
+
+            // Update plane rotation (logic only)
+            // plane.rotation.z = -state.tilt * CONFIG.maxTilt;
+
+            // Update plane X position based on tilt
+            state.planeX += state.tilt * CONFIG.turnSpeed * state.speed;
+            state.planeX = Math.max(-80, Math.min(80, state.planeX));
+            plane.position.x = -state.planeX; // Inverted for camera mirroring
+
+            // Update Sprites
+            const degrees = state.tilt * (CONFIG.maxTilt * 180 / Math.PI); // Convert radians to degrees
+            updateFlightSprite(degrees);
+
+            // Update jet container position (project 3D position to 2D screen percentage)
+            // Approximate mapping: -80 to 80 maps to roughly 10% to 90% of screen
+            const screenPercent = 50 + (state.planeX / 160) * 80;
+            if (jetContainer) {
+                jetContainer.style.left = `${screenPercent}%`;
+            }
+            if (engineGlow) {
+                engineGlow.style.left = `${screenPercent}%`;
+            }
+
+            // Propeller spin - removed as we have no propeller model now
+            // const propeller = plane.getObjectByName('propeller');
+            // if (propeller) propeller.rotation.z += 0.5;
+
+            // Move clouds towards camera
+            const moveSpeed = state.speed / 100;
+            clouds.forEach(cloud => {
+                cloud.position.z += moveSpeed;
+                if (cloud.position.z > 100) {
+                    cloud.position.z = -400;
+                    cloud.position.x = (Math.random() - 0.5) * 200;
+                    cloud.position.y = 30 + Math.random() * 60;
+                }
+            });
+
+            // Move and check rings
+            for (let i = ringObjects.length - 1; i >= 0; i--) {
+                const ring = ringObjects[i];
+                ring.position.z += moveSpeed;
+                ring.rotation.z += 0.02;
+
+                // Collection check
+                const dist = Math.sqrt(
+                    Math.pow(ring.position.x - plane.position.x, 2) +
+                    Math.pow(ring.position.y - plane.position.y, 2) +
+                    Math.pow(ring.position.z - plane.position.z, 2)
+                );
+
+                if (dist < 12 && !ring.userData.collected) {
+                    ring.userData.collected = true;
+                    state.distance += 500;
+                    scene.remove(ring);
+                    ringObjects.splice(i, 1);
+                    continue;
+                }
+
+                if (ring.position.z > 50) {
+                    scene.remove(ring);
+                    ringObjects.splice(i, 1);
+                }
+            }
+
+            // Move and check obstacles
+            for (let i = obstacleObjects.length - 1; i >= 0; i--) {
+                const obs = obstacleObjects[i];
+                obs.position.z += moveSpeed;
+
+                // Collision check
+                const dist = Math.sqrt(
+                    Math.pow(obs.position.x - plane.position.x, 2) +
+                    Math.pow(obs.position.y - plane.position.y, 2) +
+                    Math.pow(obs.position.z - plane.position.z, 2)
+                );
+
+                if (dist < 8) {
+                    // Hit! Flash effect could go here
+                    state.speed = Math.max(100, state.speed - 50);
+                }
+
+                if (obs.position.z > 50) {
+                    scene.remove(obs);
+                    obstacleObjects.splice(i, 1);
+                    state.distance += 50; // Passed obstacle
+                }
+            }
+
+            // Spawn new objects
+            if (Math.random() < CONFIG.ringSpawnRate) spawnRing();
+            if (Math.random() < CONFIG.obstacleSpawnRate) spawnObstacle();
+
+            // Update distance/score
+            state.distance += Math.floor(state.speed / 30);
+            state.speed = Math.min(CONFIG.flySpeed, state.speed + 0.1);
+
+            // Update HUD
+            altitudeValue.textContent = Math.floor(state.altitude * 20 + 1000);
+            speedValue.textContent = Math.floor(state.speed);
+            scoreValue.textContent = state.distance;
+        }
+
+        // ========================
+        // MAIN LOOP
+        // ========================
+        let lastTime = 0;
+
+        function gameLoop(time) {
+            if (!state.isRunning) return;
+
+            const delta = (time - lastTime) / 1000;
+            lastTime = time;
+
+            update(delta);
+            renderer.render(scene, camera);
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function startGame() {
+            state.isRunning = true;
+            state.speed = 150;
+            state.distance = 0;
+            state.planeX = 0;
+            state.tilt = 0;
+            state.targetTilt = 0;
+
+            lastTime = performance.now();
+            gameLoop(lastTime);
+            processCamera();
+        }
+
+        // ========================
+        // CONTROLS
+        // ========================
+        function setupControls() {
+            document.addEventListener('keydown', e => {
+                if (e.key === 'ArrowLeft') state.targetTilt = -1;
+                if (e.key === 'ArrowRight') state.targetTilt = 1;
+            });
+
+            document.addEventListener('keyup', e => {
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') state.targetTilt = 0;
+            });
+        }
+
+        function onResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // ========================
+        // INIT
+        // ========================
+        async function init() {
+            setupControls();
+            initThreeJS();
+
+            startBtn.addEventListener('click', async () => {
+                startBtn.disabled = true;
+                startBtn.textContent = 'Preparing...';
+                loadingOverlay.style.display = 'flex';
+
+                try {
+                    await initPoseDetection();
+
+                    loadingOverlay.style.display = 'none';
+                    startScreen.style.display = 'none';
+                    gameContainer.style.display = 'block';
+
+                    startGame();
+                } catch (err) {
+                    loadingOverlay.style.display = 'none';
+                    startBtn.disabled = false;
+                    startBtn.textContent = 'Start Flying';
+                    errorMsg.textContent = err.message || 'Camera access denied.';
+                    console.error(err);
+                }
+            });
+        }
+
+        init();
+    </script>
+</body>
+
+</html>
